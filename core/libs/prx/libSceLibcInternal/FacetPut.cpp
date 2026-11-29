@@ -116,9 +116,4 @@ void APS5_VABI _ZNSt7num_putIcSt19ostreambuf_iteratorIcSt11char_traitsIcEEEC2ERK
     ConstructNumPutCharFromLocinfo(self, info, refs, "num_put<char>::num_put");
 }
 
-void APS5_VABI _ZNSt7num_putIcSt19ostreambuf_iteratorIcSt11char_traitsIcEEED0Ev_nid_postfix(GuestLocale::Facet* self) {
-    if (self == nullptr) throw std::invalid_argument("num_put<char>::~num_put: null object");
-    _ZdlPv_nid_postfix(self);
-}
-
 }

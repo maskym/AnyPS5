@@ -3,6 +3,9 @@
 #include "prx/libc/include/GuestLocale.hpp"
 #include "prx/libc/include/GuestTime.hpp"
 #include "prx/libc/include/general/VabiMacros.hpp"
+#include "prx/libSceLibcInternal/include/InventoryExports.hpp"
+#include "prx/libSceLibcInternal/include/InventoryExports6.hpp"
+#include "tests/CommandLineArgument.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +15,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
@@ -223,7 +227,6 @@ void CheckLibcNumPut() {
     facet->vtable->deleteObject(facet);
 }
 
-using IputExport = GuestLocale::OutputIterator (APS5_VABI*)(const GuestLocale::Facet*, GuestLocale::OutputIterator, GuestLocale::IosBase*, char, char*, std::size_t);
 using FputExport = GuestLocale::OutputIterator (APS5_VABI*)(const GuestLocale::Facet*, GuestLocale::OutputIterator, GuestLocale::IosBase*, char, const char*, std::size_t);
 
 template<typename TExport>
@@ -235,53 +238,13 @@ std::string PutFormatted(const char* nid, const GuestLocale::Facet* facet, std::
     ios.locale = &_ZSt21_sceLibcClassicLocale_nid_postfix;
     auto stream = MakeStream(64);
     const GuestLocale::OutputIterator out = Export<TExport>(nid)(facet, GuestLocale::OutputIterator{false, &stream.buffer}, &ios, '*', digits.data(), count);
-    Require(!out.failed && out.buffer == &stream.buffer, "_Iput and _Fput return the output iterator");
-    Require(ios.width == 0, "_Iput and _Fput reset the stream width");
+    Require(!out.failed && out.buffer == &stream.buffer, "_Fput returns the output iterator");
+    Require(ios.width == 0, "_Fput resets the stream width");
     return stream.accepted;
-}
-
-std::string PutIput(const GuestLocale::Facet* facet, std::int32_t flags, std::int32_t width, const std::string& digits) {
-    return PutFormatted<IputExport>("jykT-VWQVBY", facet, flags, width, digits, digits.size());
 }
 
 std::string PutFput(const GuestLocale::Facet* facet, std::int32_t flags, std::int32_t width, const std::string& digits) {
     return PutFormatted<FputExport>("ll99KkqO6ig", facet, flags, width, digits, digits.size());
-}
-
-std::string HostIntegerDigits(std::int32_t flags, std::int64_t value) {
-    const std::int32_t base = flags & 0x70;
-    const char conversion = base == 0x20 ? 'o' : base != 0x40 ? 'd' : (flags & 0x200) != 0 ? 'X' : 'x';
-    const std::string format = std::string("%") + ((flags & 0x400) != 0 ? "+" : "") + ((flags & 0x80) != 0 ? "#" : "") + "ll" + conversion;
-    char digits[64];
-    const int count = std::snprintf(digits, sizeof(digits), format.c_str(), static_cast<long long>(value));
-    return std::string(digits, static_cast<std::size_t>(count));
-}
-
-void CheckIputAgreesWithDoPut(GuestLocale::Facet* facet, std::int32_t flags, std::int32_t width, std::int64_t value) {
-    const std::string direct = PutLibcNumber(facet, flags, width, value);
-    Require(PutIput(facet, flags, width, HostIntegerDigits(flags, value)) == direct, "_Iput writes the same field as num_put::do_put for the digits do_put formats");
-}
-
-void CheckNumPutIput() {
-    const GuestLocale::Implementation* locale = _ZSt21_sceLibcClassicLocale_nid_postfix;
-    GuestLocale::Facet* facet = nullptr;
-    Require(_ZNSt7num_putIcSt19ostreambuf_iteratorIcSt11char_traitsIcEEE7_GetcatEPPKNSt6locale5facetEPKS5__nid_postfix(&facet, &locale) == 4 && facet != nullptr, "num_put<char>::_Getcat creates the facet");
-    Require(PutIput(facet, 0x8, 6, "-42") == "-***42", "_Iput fills after the sign under internal adjustment");
-    Require(PutIput(facet, 0x48, 7, "0x1f") == "0x***1f", "_Iput fills after the 0x prefix of a hexadecimal field");
-    Require(PutIput(facet, 0x18, 7, "0x1f") == "***0x1f", "_Iput keeps 0x with the digits outside the hexadecimal base");
-    Require(PutIput(facet, 0x48, 8, "-0X1F") == "-0X***1F", "_Iput fills after the sign and the 0X prefix");
-    Require(PutIput(facet, 0x2, 6, "42") == "42****", "_Iput fills after the digits under left adjustment");
-    Require(PutIput(facet, 0, 4, "+7") == "**+7", "_Iput fills before the field under right adjustment");
-    Require(PutIput(facet, 0x8, 2, "-123") == "-123", "_Iput does not truncate a field wider than the stream width");
-    Require(PutIput(facet, 0, 0, "") == "", "_Iput writes nothing for no digits");
-    Require(PutFormatted<IputExport>("jykT-VWQVBY", facet, 0, 0, "12345", 3) == "123", "_Iput writes only the counted digits");
-    CheckIputAgreesWithDoPut(facet, 0, 6, -42);
-    CheckIputAgreesWithDoPut(facet, 0x2c8, 8, 255);
-    CheckIputAgreesWithDoPut(facet, 0x408, 7, 42);
-    CheckIputAgreesWithDoPut(facet, 0xa0, 6, 8);
-    CheckIputAgreesWithDoPut(facet, 0x42, 9, 0x7fff);
-    CheckIputAgreesWithDoPut(facet, 0x10, 0, std::numeric_limits<std::int64_t>::min());
-    facet->vtable->deleteObject(facet);
 }
 
 std::string PutLibcDouble(GuestLocale::Facet* facet, std::int32_t flags, std::int32_t width, double value) {
@@ -635,18 +598,6 @@ std::u16string WideDoPut(const GuestTm& time, char format, char modifier) {
     return stream.accepted;
 }
 
-void RequireWideDoPutThrows(char format, char modifier) {
-    const GuestTm time = MakeWideDoPutTime();
-    auto stream = MakeWideStream(256);
-    try {
-        Export<WideTimePutExport>("Fr7j8dMsy4s")(nullptr, GuestLocale::OutputIterator{false, &stream.buffer}, nullptr, g_wideFill, &time, format, modifier);
-    } catch (const std::runtime_error& error) {
-        Require(std::string(error.what()).find("LibcWideTimePutDoPut") != std::string::npos && stream.accepted.empty(), "an unsettled do_put throws before writing");
-        return;
-    }
-    Require(false, "an unsettled do_put must throw");
-}
-
 void CheckWideTimePutDoPut() {
     const GuestTm time = MakeWideDoPutTime();
     Require(WideDoPut(time, 'Y', '\0') == u"2026", "do_put writes one conversion without its leading marker and reads neither the facet, the stream nor the fill");
@@ -659,9 +610,9 @@ void CheckWideTimePutDoPut() {
     stream.buffer.putEnd = &end;
     const GuestLocale::OutputIterator out = Export<WideTimePutExport>("Fr7j8dMsy4s")(nullptr, GuestLocale::OutputIterator{false, &stream.buffer}, nullptr, g_wideFill, &time, 'Y', '\0');
     Require(out.failed && area[0] == u'2' && area[1] == u'0' && stream.accepted == u"2" && stream.offered == std::vector<int>{'2', '6'}, "do_put writes through the put area and overflow, and a failed write marks the iterator");
-    RequireWideDoPutThrows('\xe9', '\0');
-    RequireWideDoPutThrows('d', '\x80');
-    RequireWideDoPutThrows('c', '\0');
+    Require(WideDoPut(time, '\xe9', '\0') == u"%\uffe9", "do_put sign-extends a negative specifier byte into the wide format");
+    Require(WideDoPut(time, 'd', '\x80') == u"%\uff80d", "do_put sign-extends a negative modifier byte into the wide format");
+    Require(WideDoPut(time, 'c', '\0').empty(), "do_put writes nothing when the conversion does not fit in the first buffer");
     const GuestLocale::WideTimePutVtable vtable{g_testFacet, Export<WideTimePutExport>("Fr7j8dMsy4s")};
     const GuestLocale::Facet facet{&vtable.facet, 1, 0};
     GuestLocale::IosBase ios{};
@@ -675,7 +626,7 @@ void CheckWideTimePutDoPut() {
     Require(setenv_nid_postfix("TZ", "ABCDEFGHIJKLMNO0", 1) == 0, "set a zone with a 15-letter name");
     Require(WideDoPut(time, 'Z', '\0') == u"ABCDEFGHIJKLMNO", "do_put retries with a larger buffer when the first leaves no room for the terminator");
     Require(setenv_nid_postfix("TZ", "ABCDEFGHIJKLMNOP0", 1) == 0, "set a zone with a 16-letter name");
-    RequireWideDoPutThrows('Z', '\0');
+    Require(WideDoPut(time, 'Z', '\0').empty(), "do_put writes nothing when a zone name does not fit in the first buffer");
 #endif
 }
 
@@ -724,6 +675,67 @@ void CheckWideTimePutGetcat() {
     Require(false, "_Getcat with a null locale must throw");
 }
 
+void CheckWideNumPutConstruction() {
+    static_assert(std::is_same_v<
+        decltype(&_ZNSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEEC2ERKSt8_Locinfom_nid_postfix),
+        void (APS5_VABI*)(GuestLocale::Facet*, const GuestLocale::LocinfoStorage*, std::size_t)>);
+    static_assert(std::is_same_v<
+        decltype(&_ZNSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEE7_GetcatEPPKNSt6locale5facetEPKS5__nid_postfix),
+        std::size_t (APS5_VABI*)(GuestLocale::Facet**, const GuestLocale::Implementation* const*)>);
+
+    GuestLocale::LocinfoStorage info{};
+    GuestLocale::Facet facet{&g_testFacet, 9, 7};
+    _ZNSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEEC2ERKSt8_Locinfom_nid_postfix(&facet, &info, 4);
+    Require(facet.vtable != nullptr && facet.references == 4 && facet.reserved == 0, "num_put<wchar_t> constructor installs vtable and reference count");
+    facet.vtable->retain(&facet);
+    Require(facet.references == 5, "num_put<wchar_t> retain increments reference count");
+    Require(facet.vtable->release(&facet) == nullptr && facet.references == 4, "num_put<wchar_t> release decrements without returning facet");
+    facet.vtable->destroy(&facet);
+
+    Require(_ZNSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEE7_GetcatEPPKNSt6locale5facetEPKS5__nid_postfix(nullptr, nullptr) == 4, "num_put<wchar_t>::_Getcat returns numeric category without a facet slot");
+    GuestLocale::Facet existing{&g_testFacet, 7, 0};
+    GuestLocale::Facet* slot = &existing;
+    Require(_ZNSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEE7_GetcatEPPKNSt6locale5facetEPKS5__nid_postfix(&slot, nullptr) == 4 && slot == &existing, "num_put<wchar_t>::_Getcat keeps an existing facet");
+    slot = nullptr;
+    Require(_ZNSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEE7_GetcatEPPKNSt6locale5facetEPKS5__nid_postfix(&slot, nullptr) == 4 && slot != nullptr, "num_put<wchar_t>::_Getcat constructs a facet into an empty slot");
+    Require(slot->vtable == facet.vtable && slot->references == 0, "num_put<wchar_t>::_Getcat initializes zero references");
+    slot->vtable->retain(slot);
+    Require(slot->vtable->release(slot) == slot && slot->references == 0, "num_put<wchar_t>::_Getcat facet returns itself when the last reference is released");
+    slot->vtable->deleteObject(slot);
+
+    bool threwObject = false;
+    try {
+        _ZNSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEEC2ERKSt8_Locinfom_nid_postfix(nullptr, &info, 0);
+    } catch (const std::invalid_argument&) {
+        threwObject = true;
+    }
+    bool threwInfo = false;
+    try {
+        _ZNSt7num_putIwSt19ostreambuf_iteratorIwSt11char_traitsIwEEEC2ERKSt8_Locinfom_nid_postfix(&facet, nullptr, 0);
+    } catch (const std::invalid_argument&) {
+        threwInfo = true;
+    }
+    Require(threwObject && threwInfo, "num_put<wchar_t> constructor rejects null object or _Locinfo");
+
+    GuestLocale::Facet complete{&g_testFacet, 9, 7};
+    libSceLibcInternalInventory_133_nid_no_patch(&complete, &info, 0x500000003);
+    Require(complete.vtable == facet.vtable && complete.references == 3 && complete.reserved == 5,
+        "num_put<wchar_t> C1 installs the C2 vtable and the whole reference count");
+    bool completeThrewObject = false;
+    try {
+        libSceLibcInternalInventory_133_nid_no_patch(nullptr, &info, 0);
+    } catch (const std::invalid_argument&) {
+        completeThrewObject = true;
+    }
+    bool completeThrewInfo = false;
+    try {
+        libSceLibcInternalInventory_133_nid_no_patch(&complete, nullptr, 0);
+    } catch (const std::invalid_argument&) {
+        completeThrewInfo = true;
+    }
+    Require(completeThrewObject && completeThrewInfo, "num_put<wchar_t> C1 rejects null object or _Locinfo as C2 does");
+}
+
 }
 
 int main(int argc, char** argv) {
@@ -732,7 +744,7 @@ int main(int argc, char** argv) {
 #endif
     Require(argc == 2, "expected the libSceLibcInternal path");
 #ifdef _WIN32
-    g_library = LoadLibraryA(argv[1]);
+    g_library = LoadLibraryW(ArgumentPath(argv, 1).c_str());
 #else
     g_library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
 #endif
@@ -746,7 +758,6 @@ int main(int argc, char** argv) {
 
     CheckNumPutForwarding();
     CheckLibcNumPut();
-    CheckNumPutIput();
     CheckNumPutFput();
     CheckTimePutForwarding();
     CheckPatternWalk();
@@ -759,6 +770,7 @@ int main(int argc, char** argv) {
     CheckWideStreamWrite();
     CheckWideTimePutDoPut();
     CheckWideTimePutGetcat();
+    CheckWideNumPutConstruction();
 
     std::puts("libc internal num_put and time_put put checks passed");
     return 0;

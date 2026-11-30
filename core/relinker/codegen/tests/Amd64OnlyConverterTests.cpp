@@ -2521,13 +2521,18 @@ void wideStoreMaterializedExecution() {
         body[match->ReturnBranchOffset] = 0xC3;
         bodies.push_back(std::move(body));
     }
+#if defined(_WIN32)
+    auto* pages = static_cast<std::uint8_t*>(VirtualAlloc(reinterpret_cast<void*>(0x10000000), 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (pages == nullptr) {
+#else
     auto* pages = static_cast<std::uint8_t*>(mmap(reinterpret_cast<void*>(0x10000000), 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0));
     if (pages == MAP_FAILED) {
+#endif
         std::cout << "skipped: materialized 256-bit store execution, 0x10000000 is unavailable\n";
         return;
     }
-    void* code = mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    require(code != MAP_FAILED, "cannot map executable memory for the materialized stub");
+    auto* code = mapPages(4096, true);
+    require(code != nullptr, "cannot map executable memory for the materialized stub");
     alignas(32) std::uint8_t source[32];
     for (std::size_t index = 0; index < sizeof(source); ++index) source[index] = static_cast<std::uint8_t>(index + 1);
     for (const auto& body : bodies) {
@@ -2550,8 +2555,8 @@ void wideStoreMaterializedExecution() {
                     "materialized 256-bit store stub wrote past its operand");
         }
     }
-    munmap(code, 4096);
-    munmap(pages, 8192);
+    unmapPages(code, 4096);
+    unmapPages(pages, 8192);
 }
 
 void xsaveoptExecution() {
